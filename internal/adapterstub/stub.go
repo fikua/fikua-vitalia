@@ -35,6 +35,10 @@ type Stub struct {
 
 	SCIMToken string // bearer token of the SCIM API; empty falls back to Token
 
+	// NoWithdrawal plays an adapter older than contract 1.5.0: the
+	// withdrawal route does not exist (404 without a problem type).
+	NoWithdrawal bool
+
 	mu     sync.Mutex
 	recs   map[string]*record
 	ord    []string
@@ -69,6 +73,7 @@ func (s *Stub) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/enrollments/{id}", s.auth(s.get))
 	mux.HandleFunc("POST /api/v1/enrollments/{id}/confirmation", s.auth(s.confirm))
 	mux.HandleFunc("POST /api/v1/enrollments/{id}/cancellation", s.auth(s.cancel))
+	mux.HandleFunc("POST /api/v1/enrollments/{id}/withdrawal", s.auth(s.withdraw))
 	s.scimRoutes(mux)
 	return mux
 }
@@ -230,6 +235,32 @@ func (s *Stub) cancel(w http.ResponseWriter, r *http.Request) {
 	default:
 		problem(w, http.StatusConflict, "enrollment_state_conflict",
 			fmt.Sprintf("Cannot cancel an enrollment in state %s.", rec.e.State), nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, rec.e)
+}
+
+// withdraw is contract 1.5.0: COMPLETED to WITHDRAWN, repeatable.
+func (s *Stub) withdraw(w http.ResponseWriter, r *http.Request) {
+	if s.NoWithdrawal {
+		http.NotFound(w, r)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.recs[r.PathValue("id")]
+	if !ok {
+		problem(w, http.StatusNotFound, "enrollment_not_found", "No such enrollment.", nil)
+		return
+	}
+	switch rec.e.State {
+	case cgcom.Withdrawn: // repeated: idempotent
+	case cgcom.Completed:
+		s.move(rec, cgcom.Withdrawn)
+		rec.e.DoctorID, rec.e.IssuancePortalURL, rec.e.AuthSourcesCause = nil, nil, nil
+	default:
+		problem(w, http.StatusConflict, "enrollment_state_conflict",
+			fmt.Sprintf("Cannot withdraw an enrollment in state %s.", rec.e.State), nil)
 		return
 	}
 	writeJSON(w, http.StatusOK, rec.e)

@@ -178,3 +178,56 @@ func TestConfirmAndCancelAreIdempotent(t *testing.T) {
 		}
 	}
 }
+
+func TestWithdraw(t *testing.T) {
+	c, rec := newClient(t, "platform-token")
+	ctx := context.Background()
+
+	// A physician whose registration number ends in 0 already has a DoctorID.
+	e, err := c.CreateEnrollment(ctx, "12345678Z", "282812340")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only COMPLETED can be withdrawn.
+	if _, err := c.Withdraw(ctx, e.Enrollment.ID); problemOf(t, err).Status != http.StatusConflict || problemOf(t, err).Problem.Type != "enrollment_state_conflict" {
+		t.Fatalf("withdraw in %s: %v", e.Enrollment.State, err)
+	}
+	if _, err := c.Decide(ctx, e.Enrollment.ID, cgcom.Confirm); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 { // the second one repeats: same answer
+		res, err := c.Withdraw(ctx, e.Enrollment.ID)
+		if err != nil || res.Enrollment.State != cgcom.Withdrawn || res.Enrollment.DoctorID != nil {
+			t.Fatalf("withdraw %d = %+v, %v", i, res.Enrollment, err)
+		}
+	}
+	if !cgcom.Withdrawn.Final() || !cgcom.DoctorIDRevoked.Final() || cgcom.Completed.Final() {
+		t.Fatal("WITHDRAWN and DOCTORID_REVOKED are final states")
+	}
+	// Unknown enrolment: 404 enrollment_not_found, the type that tells it from a missing route.
+	_, err = c.Withdraw(ctx, "99999999-9999-4999-8999-999999999999")
+	if pe := problemOf(t, err); pe.Status != http.StatusNotFound || pe.Problem.Type != "enrollment_not_found" {
+		t.Fatalf("unknown enrolment: %v", err)
+	}
+	if _, err := c.Withdraw(ctx, "not-a-uuid"); err == nil {
+		t.Fatal("an invalid id must be refused before any call")
+	}
+
+	rec.mu.Lock()
+	recorded := rec.calls[len(rec.calls)-2]
+	rec.mu.Unlock()
+	if recorded.Operation != "withdrawEnrollment" || recorded.Method != http.MethodPost || !strings.HasSuffix(recorded.Path, "/withdrawal") || recorded.EnrollmentID == "" {
+		t.Fatalf("recorded call: %+v", recorded)
+	}
+
+	// An adapter without the route (before contract 1.5.0): 404 with no problem type.
+	old := &adapterstub.Stub{Token: "platform-token", NoWithdrawal: true}
+	srv := httptest.NewServer(old.Handler())
+	t.Cleanup(srv.Close)
+	u, _ := url.Parse(srv.URL)
+	oc := cgcom.NewClient(u, &http.Client{Timeout: 5 * time.Second}, cgcom.StaticTokenSource("platform-token"), nil)
+	_, err = oc.Withdraw(ctx, e.Enrollment.ID)
+	if pe := problemOf(t, err); pe.Status != http.StatusNotFound || pe.Problem.Type != "" {
+		t.Fatalf("adapter without the route: %v", err)
+	}
+}

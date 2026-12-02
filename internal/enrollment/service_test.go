@@ -268,8 +268,15 @@ func TestEnrolValidation(t *testing.T) {
 }
 
 type fakeDirectory struct {
-	got []string
-	err error
+	got     []string
+	err     error
+	deleted []string
+	delErr  error
+}
+
+func (d *fakeDirectory) DeletePhysician(_ context.Context, collegiateNumber string) error {
+	d.deleted = append(d.deleted, collegiateNumber)
+	return d.delErr
 }
 
 func (d *fakeDirectory) EnsurePhysician(_ context.Context, p directory.Physician) error {

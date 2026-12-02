@@ -94,6 +94,29 @@ func (k *Keycloak) EnsurePhysician(ctx context.Context, p Physician) error {
 	return err
 }
 
+// DeletePhysician deletes the user whose username is the registration
+// number. A user that does not exist is a success.
+func (k *Keycloak) DeletePhysician(ctx context.Context, collegiateNumber string) error {
+	if collegiateNumber == "" {
+		return errors.New("directory: a physician needs a registration number")
+	}
+	existing, err := k.findUser(ctx, collegiateNumber)
+	if err != nil || existing == nil {
+		return err
+	}
+	var id string
+	_ = json.Unmarshal(existing["id"], &id)
+	if id == "" {
+		return errors.New("keycloak: the user has no id")
+	}
+	_, err = k.call(ctx, http.MethodDelete, k.admin("/users/"+url.PathEscape(id)), nil, nil)
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
+		return nil // deleted meanwhile
+	}
+	return err
+}
+
 // findUser returns the user representation with that username, or nil.
 func (k *Keycloak) findUser(ctx context.Context, username string) (map[string]json.RawMessage, error) {
 	var found []map[string]json.RawMessage

@@ -209,6 +209,7 @@ p { margin: 0 0 12px; }
 .notice.bad, .flash.error { background: var(--bad-bg); color: var(--bad); }
 .flash { margin-top: 20px; box-shadow: var(--shadow); }
 .flash.ok { background: var(--ok-bg); color: var(--ok); }
+.flash.warn { background: var(--warn-bg); color: var(--warn); }
 .flash p:last-child { margin-bottom: 0; }
 .flash ul { margin: 6px 0 0; padding-left: 1.2em; }
 

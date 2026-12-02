@@ -31,6 +31,10 @@ func stateLabel(s cgcom.State) string {
 		return "Caducado"
 	case cgcom.Cancelled:
 		return "Cancelado"
+	case cgcom.Withdrawn:
+		return "Retirado"
+	case cgcom.DoctorIDRevoked:
+		return "DoctorID revocado"
 	}
 	return string(s)
 }
@@ -257,6 +261,8 @@ func steps(s cgcom.State) []step {
 		st[1].Status, st[2].Status, st[3].Status = "done", "done", "done"
 	case cgcom.Expired, cgcom.Cancelled:
 		st[1].Status = "failed"
+	case cgcom.Withdrawn, cgcom.DoctorIDRevoked:
+		st[1].Status, st[2].Status, st[3].Status = "done", "done", "failed"
 	}
 	return st
 }
@@ -328,6 +334,8 @@ func operationLabel(op string) string {
 		return "confirmar o rechazar"
 	case "cancelEnrollment":
 		return "cancelar"
+	case "withdrawEnrollment":
+		return "retirar"
 	}
 	return op
 }

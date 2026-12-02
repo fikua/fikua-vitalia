@@ -353,6 +353,11 @@ func (s *Store) UpsertEnrollment(ctx context.Context, practitionerID int64, e cg
 		if err != nil {
 			return "", fmt.Errorf("insert enrollment: %w", err)
 		}
+		// The adapter can hand back an enrolment the clinic deleted locally
+		// (local-only delete, then a new registration): it is live again.
+		if _, err = tx.ExecContext(ctx, `DELETE FROM deleted_enrollments WHERE id = ?`, e.ID); err != nil {
+			return "", fmt.Errorf("clear tombstone: %w", err)
+		}
 	case err != nil:
 		return "", fmt.Errorf("read enrollment: %w", err)
 	default:
@@ -382,6 +387,53 @@ func (s *Store) UpsertEnrollment(ctx context.Context, practitionerID int64, e cg
 		audit.EnrollmentStatusChanged(ctx, e.ID, string(e.State))
 	}
 	return Applied, nil
+}
+
+// DeletePractitioner removes a practitioner with everything the clinic keeps
+// about them, in one transaction: enrolments, their webhook events and
+// adapter calls, and the login events. The ids of the deleted enrolments stay
+// in deleted_enrollments, so a late webhook for them does not bring the
+// physician back. It returns ErrNotFound when there is no such practitioner.
+func (s *Store) DeletePractitioner(ctx context.Context, id int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	of := `(SELECT id FROM enrollments WHERE practitioner_id = ?)`
+	steps := []struct {
+		what, query string
+		args        []any
+	}{
+		{"tombstones", `INSERT INTO deleted_enrollments (id, deleted_at)
+			SELECT id, ? FROM enrollments WHERE practitioner_id = ? ON CONFLICT (id) DO NOTHING`, []any{ts(s.now()), id}},
+		{"webhook events", `DELETE FROM webhook_events WHERE enrollment_id IN ` + of, []any{id}},
+		{"adapter calls", `DELETE FROM adapter_calls WHERE enrollment_id IN ` + of, []any{id}},
+		{"enrollments", `DELETE FROM enrollments WHERE practitioner_id = ?`, []any{id}},
+		{"login events", `DELETE FROM login_events WHERE practitioner_id = ?`, []any{id}},
+	}
+	for _, st := range steps {
+		if _, err := tx.ExecContext(ctx, st.query, st.args...); err != nil {
+			return fmt.Errorf("delete %s: %w", st.what, err)
+		}
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM practitioners WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("delete practitioner: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit()
+}
+
+// EnrollmentDeleted reports whether the enrolment was deleted with its
+// physician.
+func (s *Store) EnrollmentDeleted(ctx context.Context, id string) (bool, error) {
+	var found bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM deleted_enrollments WHERE id = ?)`, id).Scan(&found)
+	return found, err
 }
 
 // MarkInvalidated records a doctorid_invalidated notice.

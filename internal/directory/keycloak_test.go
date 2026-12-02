@@ -87,6 +87,15 @@ func (f *fakeKeycloak) handler(t *testing.T) http.Handler {
 			f.users[id] = u
 			f.writes = append(f.writes, "update")
 			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, base+"/users/"):
+			id := strings.TrimPrefix(r.URL.Path, base+"/users/")
+			if _, ok := f.users[id]; !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			delete(f.users, id)
+			f.writes = append(f.writes, "delete")
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL)
 			w.WriteHeader(http.StatusNotFound)
@@ -226,5 +235,38 @@ func TestKeycloakMissingGroupAndAPIErrors(t *testing.T) {
 	err = broken.EnsurePhysician(ctx, p)
 	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusInternalServerError || !strings.Contains(err.Error(), "keycloak") {
 		t.Fatalf("admin error: %v", err)
+	}
+}
+
+func TestKeycloakDeletePhysician(t *testing.T) {
+	f, k := newKeycloak(t)
+	ctx := context.Background()
+	for _, n := range []string{"282812345", "282812346"} {
+		if err := k.EnsurePhysician(ctx, directory.Physician{CollegiateNumber: n, AdministrativeNumber: "A" + n, FullName: "Médico"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := k.DeletePhysician(ctx, "282812345"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.users) != 1 || f.users["u-2"]["username"] != "282812346" {
+		t.Fatalf("users after delete = %v", f.users)
+	}
+	// Not found is a success, and writes nothing.
+	if err := k.DeletePhysician(ctx, "282812345"); err != nil {
+		t.Fatalf("second delete: %v", err)
+	}
+	if strings.Count(strings.Join(f.writes, ","), "delete") != 1 {
+		t.Fatalf("writes = %v", f.writes)
+	}
+	if err := k.DeletePhysician(ctx, ""); err == nil {
+		t.Fatal("an empty registration number must be refused")
+	}
+	// A wrong client secret is an API error.
+	var apiErr *directory.APIError
+	bad := &directory.Keycloak{BaseURL: k.BaseURL, Realm: "fikua", ClientID: "vitalia-directory", ClientSecret: "wrong", Group: "Vitalia Médicos"}
+	if err := bad.DeletePhysician(ctx, "282812346"); !errors.As(err, &apiErr) || apiErr.Status != http.StatusUnauthorized {
+		t.Fatalf("bad secret: %v", err)
 	}
 }

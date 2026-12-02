@@ -71,6 +71,12 @@
         {{else if eq .State "CANCELLED"}}
           <h2>Inscripción cancelada</h2>
           <p>La cancelamos o rechazamos sus datos. Puedes inscribirlo de nuevo.</p>
+        {{else if eq .State "WITHDRAWN"}}
+          <h2>Inscripción retirada</h2>
+          <p>Retiramos su inscripción y su DoctorID ya no da acceso a la clínica. Puedes inscribirlo de nuevo.</p>
+        {{else if eq .State "DOCTORID_REVOKED"}}
+          <h2>DoctorID revocado</h2>
+          <p>Su DoctorID fue revocado y la inscripción se ha cerrado. Puedes inscribirlo de nuevo.</p>
         {{end}}
 
         {{if .Checks}}
@@ -178,6 +184,11 @@
         </ul>
       </section>
       {{end}}
+      <section class="card soft">
+        <h2>Eliminar médico</h2>
+        <p class="small muted">Lo quita de la clínica para poder darlo de alta de nuevo. Te pediremos confirmación.</p>
+        <form method="get" action="/gestion/profesionales/{{$.P.ID}}/eliminar"><button class="danger" type="submit">Eliminar médico</button></form>
+      </section>
     </aside>
   </div>
 
@@ -186,6 +197,11 @@
     <h2>Sin inscripción</h2>
     <p>La inscripción no se pudo enviar. Revisa el registro técnico y vuelve a intentarlo.</p>
     <form method="post" action="/gestion/profesionales/{{.P.ID}}/inscribir"><button class="primary" type="submit"><svg class="i"><use href="#i-refresh"/></svg>Inscribir</button></form>
+  </section>
+  <section class="card soft">
+    <h2>Eliminar médico</h2>
+    <p class="small muted">Lo quita de la clínica para poder darlo de alta de nuevo. Te pediremos confirmación.</p>
+    <form method="get" action="/gestion/profesionales/{{.P.ID}}/eliminar"><button class="danger" type="submit">Eliminar médico</button></form>
   </section>
 {{end}}
 </div>

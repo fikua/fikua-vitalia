@@ -13,6 +13,7 @@
 //	enrollment.decided          HR confirmed or rejected the DoctorID data         practitioner.id, enrollment.id, decision
 //	enrollment.cancelled        HR cancelled the enrolment                        practitioner.id, enrollment.id
 //	enrollment.status_changed   a webhook or a refresh moved the enrolment state   enrollment.id, status
+//	practitioner.deleted        HR deleted a physician                            practitioner.id, outcome (withdrawn | cancelled | none | local_only)
 //	doctorid.unbound            HR unbound the DoctorID of a physician             practitioner.id
 //	professional.signed_in      a physician entered with DoctorID                  practitioner.id
 //	auth.rejected               an access was refused                             area (profesional | gestion), reason
@@ -75,6 +76,14 @@ func EnrollmentCancelled(ctx context.Context, practitionerID int64, enrollmentID
 func EnrollmentStatusChanged(ctx context.Context, enrollmentID, status string) {
 	Emit(ctx, "enrollment.status_changed",
 		attribute.String("enrollment.id", enrollmentID), attribute.String("status", status))
+}
+
+// PractitionerDeleted records outcome "withdrawn", "cancelled" (what the
+// adapter did with the enrolments), "none" (nothing to do there) or
+// "local_only" (HR chose to leave the adapter as it was).
+func PractitionerDeleted(ctx context.Context, practitionerID int64, outcome string) {
+	Emit(ctx, "practitioner.deleted", attribute.Int64("practitioner.id", practitionerID), attribute.String("outcome", outcome))
+	Count(ctx, "practitioner.delete", outcome, "")
 }
 
 func DoctorIDUnbound(ctx context.Context, practitionerID int64) {

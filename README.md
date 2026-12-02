@@ -13,7 +13,7 @@ A **fictitious clinic** used to test, end to end, how a real healthcare organisa
 | --- | --- | --- |
 | `/` | Anyone | The clinic's public website. |
 | `/profesional` | Physicians | Sign in with DoctorID; their space (agenda, verified identity). |
-| `/gestion` | HR (username and password) | Register physicians, enrolment, data review, technical log. |
+| `/gestion` | HR (username and password) | Register physicians, enrolment, data review, delete a physician, technical log. |
 | `/webhooks/enrollments` | Enrolment API | Signed notifications (server to server). |
 | `/.well-known/jwks.json` | Identity provider | Public key of the clinic's client assertions. |
 
@@ -26,6 +26,18 @@ A **fictitious clinic** used to test, end to end, how a real healthcare organisa
 | Receive notices | Activity per physician | `POST /webhooks/enrollments` (signed, see below) |
 | Review the DoctorID data | Our record next to the DoctorID data; confirm or reject | `POST …/{id}/confirmation` |
 | Cancel / refresh | Buttons; the GET is the source of truth | `POST …/{id}/cancellation`, `GET …/{id}` |
+| Delete a physician | *Eliminar médico*, with a confirmation page. Per enrolment: read it, then cancel an open one or withdraw a completed one. Then the physician is deleted in the clinic and in the directory | `GET …/{id}`, then `POST …/{id}/cancellation` (`INITIATED`, `PENDING_AUTH_SOURCES`, `PENDING_CONFIRMATION`) or `POST …/{id}/withdrawal` (`COMPLETED`, contract 1.5.0) |
+
+### Delete a physician
+
+HR can delete a physician so the same test physician can be registered and enrolled again.
+
+- Enrolments in a final state (`CANCELLED`, `EXPIRED`, `REJECTED_BY_REGISTRY`, `WITHDRAWN`, `DOCTORID_REVOKED`) need nothing. An enrolment the adapter answers `404` for is already gone and is skipped.
+- Any other adapter error (5xx, timeout, an unexpected `409`) stops the delete. Nothing is deleted and the page shows the reason.
+- If the adapter has no withdrawal yet (the route answers `404` without the `enrollment_not_found` type, or `405` or `501`), a page says so. Its button *Eliminar solo en la clínica* deletes in the clinic only. The adapter keeps the `COMPLETED` enrolment and returns it again when the physician is registered again.
+- The local delete is one transaction: the physician, their enrolments, the webhook events and adapter calls of those enrolments, and their sign-in events. The ids of the deleted enrolments stay in `deleted_enrollments`, so a late webhook for one is ignored and does not create the physician again. Registering the same pair again later makes a new physician row.
+- Then the directory user (username = registration number) is deleted. If that fails, the physician stays deleted and HR gets a warning that names the directory. The user is kept when another physician has the same registration number.
+- The audit event `practitioner.deleted` has the internal id and the outcome (`withdrawn`, `cancelled`, `none`, `local_only`).
 
 ### Webhook receiver
 
@@ -57,7 +69,7 @@ deploy/authentik     Authentik for the clinic: compose file and blueprint
 internal/cgcom       CGCOM integration: enrolment API client and types, platform key (ES256 JWK),
                      API token by private_key_jwt, webhook signature
 internal/webhook     the clinic's webhook receiver (stores signed events)
-internal/enrollment  enrol / refresh / decide / cancel, webhook processor
+internal/enrollment  enrol / refresh / decide / cancel / delete, webhook processor
 internal/doctorlogin OIDC relying party and the access rule
 internal/idpstub     simulated OpenID Provider (tests and demos)
 internal/store       PostgreSQL (pgx), embedded migrations; cmd/sqlite2pg is the one-off copy from the old SQLite
@@ -120,12 +132,12 @@ When `VITALIA_DIRECTORY_URL` is set, each physician HR registers is created or u
 
 | Kind | Variables | Notes |
 | --- | --- | --- |
-| `authentik` (default) | `VITALIA_DIRECTORY_URL`, `VITALIA_DIRECTORY_TOKEN` | API token of a service account that can view and add users and add them to groups. |
+| `authentik` (default) | `VITALIA_DIRECTORY_URL`, `VITALIA_DIRECTORY_TOKEN` | API token of a service account that can view, add and delete users and add them to groups. |
 | `keycloak` | `VITALIA_DIRECTORY_URL`, `VITALIA_DIRECTORY_REALM`, `VITALIA_DIRECTORY_CLIENT_ID` (default `vitalia-directory`), `VITALIA_DIRECTORY_CLIENT_SECRET` | Admin REST API with `client_credentials`. In production the URL is the internal `http://keycloak:8080`, as the public host does not serve `/admin`. |
 
-The Keycloak client is confidential and has a service account with the `realm-management` roles `view-users`, `manage-users` and `query-groups`. The group must exist. The full name goes in `firstName`, so the realm's user profile must make `lastName` optional. Attributes other than the ones above are kept on update.
+The Keycloak client is confidential and has a service account with the `realm-management` roles `view-users`, `manage-users` (also needed to delete users) and `query-groups`. The group must exist. The full name goes in `firstName`, so the realm's user profile must make `lastName` optional. Attributes other than the ones above are kept on update.
 
-Telemetry and audit follow the Fikua observability convention (fikua-docs `conv-observability.md`): with `OTEL_EXPORTER_OTLP_ENDPOINT` set, both binaries (`vitalia`, `fakeadapter` as `vitalia-sim`) send traces, metrics and logs to the platform Collector; without it, logs only go to stdout. Set `OTEL_RESOURCE_ATTRIBUTES=service.namespace=vitalia,deployment.environment=prd`. The audit catalogue (registrations, enrolment decisions, sign-ins, refusals; internal identifiers only) is in [`internal/audit`](internal/audit/audit.go), and every operation is counted in `vitalia.business.operations`.
+Telemetry and audit follow the Fikua observability convention (fikua-docs `conv-observability.md`): with `OTEL_EXPORTER_OTLP_ENDPOINT` set, both binaries (`vitalia`, `fakeadapter` as `vitalia-sim`) send traces, metrics and logs to the platform Collector; without it, logs only go to stdout. Set `OTEL_RESOURCE_ATTRIBUTES=service.namespace=vitalia,deployment.environment=prd`. The audit catalogue (registrations, enrolment decisions, deletions, sign-ins, refusals; internal identifiers only) is in [`internal/audit`](internal/audit/audit.go), and every operation is counted in `vitalia.business.operations`.
 
 ## Deployment
 

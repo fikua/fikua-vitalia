@@ -4,7 +4,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 ## [Unreleased]
 
+Proposed version: v0.4.0.
+
 ### Added
+
+- Delete a physician (`/gestion/profesionales/{id}/eliminar`): a danger button on the physician page, a confirmation page, then for each enrolment a read, a cancellation (open) or a withdrawal (`COMPLETED`), then a local delete in one transaction and the delete of the directory user. If the adapter cannot withdraw yet, a page offers *Eliminar solo en la clínica*. A directory failure after the delete is a warning.
+- `Client.Withdraw`: `POST /api/v1/enrollments/{id}/withdrawal` (contract 1.5.0, recorded in `adapter_calls` as `withdrawEnrollment`), and the final states `WITHDRAWN` and `DOCTORID_REVOKED`.
+- `DeletePhysician` in the Authentik and Keycloak directories. A user that does not exist is a success.
+- Migration `0002_deleted_enrollments`: ids of enrolments deleted with their physician. A late webhook for one is ignored and never adopts it.
+- Audit event `practitioner.deleted` (internal id and outcome) and the operation `practitioner.delete` in `vitalia.business.operations`.
+- The fake adapter supports the withdrawal. `FAKE_NO_WITHDRAWAL=true` plays an adapter that does not.
 
 - `VITALIA_ENV_LABEL`: optional environment label (for example `DEV`, `STG`). It shows in the header chip, with a colour per environment, and as a suffix of every page title.
 - Keycloak directory (`directory.Keycloak`), with the same contract as the Authentik one, through the Admin REST API and `client_credentials`.
