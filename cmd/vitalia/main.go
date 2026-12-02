@@ -74,8 +74,13 @@ func run(logger *slog.Logger) error {
 	client := cgcom.NewClient(cfg.AdapterBaseURL, &http.Client{Timeout: cfg.AdapterTimeout}, tokens, st)
 	svc := enrollment.New(st, client, logger, cfg.RefreshOnWebhook)
 	if cfg.DirectoryURL != nil {
-		svc.Directory = &directory.Authentik{BaseURL: cfg.DirectoryURL, Token: cfg.DirectoryToken, Group: cfg.DirectoryGroup,
-			HTTP: &http.Client{Timeout: 15 * time.Second}}
+		dirHTTP := &http.Client{Timeout: 15 * time.Second}
+		if cfg.DirectoryKind == config.DirectoryKeycloak {
+			svc.Directory = &directory.Keycloak{BaseURL: cfg.DirectoryURL, Realm: cfg.DirectoryRealm, ClientID: cfg.DirectoryClientID,
+				ClientSecret: cfg.DirectoryClientSecret, Group: cfg.DirectoryGroup, HTTP: dirHTTP}
+		} else {
+			svc.Directory = &directory.Authentik{BaseURL: cfg.DirectoryURL, Token: cfg.DirectoryToken, Group: cfg.DirectoryGroup, HTTP: dirHTTP}
+		}
 	}
 	receiver := &webhook.Receiver{Secret: cfg.WebhookSecret, Tolerance: cfg.SignatureTolerance, Sink: st,
 		Notify: svc.Wake, Logger: logger}
@@ -102,7 +107,7 @@ func run(logger *slog.Logger) error {
 		}
 	}
 	ui, err := web.New(web.Config{UIUser: cfg.UIUser, UIPassword: cfg.UIPassword, HidePasswordForm: !cfg.UIPasswordForm, PublicURL: cfg.PublicURL.String(), CookieSecure: cfg.CookieSecure,
-		AdapterHost: cfg.AdapterBaseURL.String(), StaffLogin: staff, StaffGroup: cfg.StaffGroup}, st, svc, receiver, login, logger)
+		AdapterHost: cfg.AdapterBaseURL.String(), StaffLogin: staff, StaffGroup: cfg.StaffGroup, EnvLabel: cfg.EnvLabel}, st, svc, receiver, login, logger)
 	if err != nil {
 		return err
 	}
@@ -119,7 +124,7 @@ func run(logger *slog.Logger) error {
 
 	errc := make(chan error, 1)
 	go func() {
-		logger.Info("listening", "addr", cfg.ListenAddr, "adapter", cfg.AdapterBaseURL.String(), "oidc_issuer", cfg.OIDCIssuer, "staff_oidc_issuer", cfg.StaffOIDCIssuer, "directory", cfg.DirectoryURL != nil,
+		logger.Info("listening", "addr", cfg.ListenAddr, "adapter", cfg.AdapterBaseURL.String(), "oidc_issuer", cfg.OIDCIssuer, "staff_oidc_issuer", cfg.StaffOIDCIssuer, "directory", cfg.DirectoryURL != nil, "directory_kind", cfg.DirectoryKind, "env_label", cfg.EnvLabel,
 			"token_configured", cfg.AdapterToken != "", "cgcom_private_key_jwt", cfg.CGCOMTokenURL != "", "webhook_path", web.WebhookPath)
 		errc <- srv.ListenAndServe()
 	}()
