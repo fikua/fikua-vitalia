@@ -644,6 +644,18 @@ func (s *Store) ResetDoctorIDBinding(ctx context.Context, practitionerID int64) 
 	return err
 }
 
+// ResetAllDoctorIDBindings forgets the bound DoctorID identity of every
+// practitioner that has one, and returns how many it cleared. It is for a
+// change of identity provider, as the bound issuer is then no longer valid.
+func (s *Store) ResetAllDoctorIDBindings(ctx context.Context) (int64, error) {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE practitioners SET doctorid_iss = '', doctorid_sub = '' WHERE doctorid_iss <> '' OR doctorid_sub <> ''`)
+	if err != nil {
+		return 0, fmt.Errorf("reset doctorid bindings: %w", err)
+	}
+	return res.RowsAffected()
+}
+
 // ---------------------------------------------------------------- login events
 
 // Login outcomes.

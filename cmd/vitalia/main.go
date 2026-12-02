@@ -15,7 +15,6 @@ import (
 
 	"github.com/fikua/fikua-vitalia/internal/cgcom"
 	"github.com/fikua/fikua-vitalia/internal/config"
-	"github.com/fikua/fikua-vitalia/internal/directory"
 	"github.com/fikua/fikua-vitalia/internal/doctorlogin"
 	"github.com/fikua/fikua-vitalia/internal/enrollment"
 	"github.com/fikua/fikua-vitalia/internal/health"
@@ -34,16 +33,23 @@ func main() {
 		slog.Error("telemetry", "err", err)
 		os.Exit(1)
 	}
-	defer func() {
-		flush, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = shutdown(flush)
-	}()
+	defer flushTelemetry(shutdown)
 	logger := slog.Default()
+	if len(os.Args) > 1 && os.Args[1] == "directory-sync" {
+		code := runDirectorySync(os.Args[2:], logger)
+		flushTelemetry(shutdown) // os.Exit skips the deferred call
+		os.Exit(code)
+	}
 	if err := run(logger); err != nil {
 		logger.Error("vitalia stopped", "err", err)
 		os.Exit(1)
 	}
+}
+
+func flushTelemetry(shutdown func(context.Context) error) {
+	flush, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = shutdown(flush)
 }
 
 func run(logger *slog.Logger) error {
@@ -73,15 +79,7 @@ func run(logger *slog.Logger) error {
 	}
 	client := cgcom.NewClient(cfg.AdapterBaseURL, &http.Client{Timeout: cfg.AdapterTimeout}, tokens, st)
 	svc := enrollment.New(st, client, logger, cfg.RefreshOnWebhook)
-	if cfg.DirectoryURL != nil {
-		dirHTTP := &http.Client{Timeout: 15 * time.Second}
-		if cfg.DirectoryKind == config.DirectoryKeycloak {
-			svc.Directory = &directory.Keycloak{BaseURL: cfg.DirectoryURL, Realm: cfg.DirectoryRealm, ClientID: cfg.DirectoryClientID,
-				ClientSecret: cfg.DirectoryClientSecret, Group: cfg.DirectoryGroup, HTTP: dirHTTP}
-		} else {
-			svc.Directory = &directory.Authentik{BaseURL: cfg.DirectoryURL, Token: cfg.DirectoryToken, Group: cfg.DirectoryGroup, HTTP: dirHTTP}
-		}
-	}
+	svc.Directory = newDirectory(cfg)
 	receiver := &webhook.Receiver{Secret: cfg.WebhookSecret, Tolerance: cfg.SignatureTolerance, Sink: st,
 		Notify: svc.Wake, Logger: logger}
 	var login *doctorlogin.Client

@@ -137,6 +137,20 @@ When `VITALIA_DIRECTORY_URL` is set, each physician HR registers is created or u
 
 The Keycloak client is confidential and has a service account with the `realm-management` roles `view-users`, `manage-users` (also needed to delete users) and `query-groups`. The group must exist. The full name goes in `firstName`, so the realm's user profile must make `lastName` optional. Attributes other than the ones above are kept on update.
 
+### Moving to another directory
+
+The clinic's database is the source of truth of the physicians HR registered. To move to another directory (for example, from Authentik to a Keycloak realm), point the `VITALIA_DIRECTORY_*` variables at the new one and run, with the same environment as the server:
+
+```sh
+vitalia directory-sync --dry-run                         # only log what it would do
+vitalia directory-sync --reset-doctorid-bindings         # sync, then clear the DoctorID bindings
+```
+
+- Each physician is created or updated as when HR registers them. The command continues after a failure and exits with a non-zero code if any physician failed.
+- `--reset-doctorid-bindings` clears the stored DoctorID identity (`iss`, `sub`) of every physician. Do it when the issuer changes: otherwise the first sign-in is refused as a different identity. The next sign-in binds again.
+- The log has one line per physician (internal id, registration number and outcome) and a summary. It has no names or administrative numbers.
+- It is idempotent: a second run changes nothing. Run it as a one-off job, for example `docker compose run --rm vitalia directory-sync`, and stop the old directory only after it succeeds.
+
 Telemetry and audit follow the Fikua observability convention (fikua-docs `conv-observability.md`): with `OTEL_EXPORTER_OTLP_ENDPOINT` set, both binaries (`vitalia`, `fakeadapter` as `vitalia-sim`) send traces, metrics and logs to the platform Collector; without it, logs only go to stdout. Set `OTEL_RESOURCE_ATTRIBUTES=service.namespace=vitalia,deployment.environment=prd`. The audit catalogue (registrations, enrolment decisions, deletions, sign-ins, refusals; internal identifiers only) is in [`internal/audit`](internal/audit/audit.go), and every operation is counted in `vitalia.business.operations`.
 
 ## Deployment
