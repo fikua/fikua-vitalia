@@ -42,8 +42,8 @@ entries:
     identifiers: {name: Vitalia Médicos · SCIM}
 
   # The service account Vitalia uses to provision the physicians HR
-  # registers: it can see and create users and put them in groups, nothing
-  # else. Its API token comes from the environment.
+  # registers: it can see, create and delete users and put them in groups,
+  # nothing else. Its API token comes from the environment.
   - model: authentik_rbac.role
     id: role-directory
     identifiers: {name: "Vitalia: alta de médicos"}
@@ -52,6 +52,7 @@ entries:
         - authentik_core.view_user
         - authentik_core.add_user
         - authentik_core.change_user
+        - authentik_core.delete_user
         - authentik_core.view_group
         - authentik_core.add_user_to_group
   - model: authentik_core.user

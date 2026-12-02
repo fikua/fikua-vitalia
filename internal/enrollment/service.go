@@ -42,6 +42,9 @@ type Service struct {
 // Directory is the clinic's identity provider as far as enrolment cares.
 type Directory interface {
 	EnsurePhysician(ctx context.Context, p directory.Physician) error
+	// DeletePhysician deletes the user with that registration number. A user
+	// that does not exist is a success.
+	DeletePhysician(ctx context.Context, collegiateNumber string) error
 }
 
 // DirectoryError reports that the enrolment went fine but the physician
@@ -227,6 +230,14 @@ func (s *Service) apply(ctx context.Context, rec store.WebhookEvent) (status, de
 	}
 	if ev.Event != cgcom.EventStateChanged && ev.Event != cgcom.EventDoctorIDInvalidate {
 		return store.WebhookIgnored, fmt.Sprintf("unknown event %q", ev.Event), false
+	}
+
+	// An enrolment deleted with its physician must not bring them back: the
+	// adoption below would create the physician again.
+	if deleted, err := s.store.EnrollmentDeleted(ctx, ev.Enrollment.ID); err != nil {
+		return store.WebhookError, err.Error(), false
+	} else if deleted {
+		return store.WebhookIgnored, "enrollment deleted together with its physician", false
 	}
 
 	stored, err := s.store.Enrollment(ctx, ev.Enrollment.ID)

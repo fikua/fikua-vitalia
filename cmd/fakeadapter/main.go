@@ -57,6 +57,8 @@ func main() {
 		WebhookURL:    env("FAKE_WEBHOOK_URL", "http://localhost:8080/webhooks/enrollments"),
 		WebhookSecret: []byte(secret),
 		HTTP:          &http.Client{Timeout: 10 * time.Second},
+		// FAKE_NO_WITHDRAWAL=true plays an adapter without contract 1.5.0.
+		NoWithdrawal: os.Getenv("FAKE_NO_WITHDRAWAL") == "true",
 	}
 	simUser, simPass := os.Getenv("FAKE_SIM_USER"), os.Getenv("FAKE_SIM_PASSWORD")
 	guard := func(h http.Handler) http.Handler { return basicAuth(simUser, simPass, h) }

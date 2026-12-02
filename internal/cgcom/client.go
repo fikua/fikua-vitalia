@@ -130,6 +130,15 @@ func (c *Client) Cancel(ctx context.Context, id string) (Result, error) {
 	return c.do(ctx, "cancelEnrollment", http.MethodPost, "/api/v1/enrollments/"+id+"/cancellation", id, nil, http.StatusOK)
 }
 
+// Withdraw withdraws a completed enrolment (contract 1.5.0): COMPLETED to the
+// final state WITHDRAWN. Repeating it returns the enrolment.
+func (c *Client) Withdraw(ctx context.Context, id string) (Result, error) {
+	if !ValidID(id) {
+		return Result{}, fmt.Errorf("invalid enrollment id")
+	}
+	return c.do(ctx, "withdrawEnrollment", http.MethodPost, "/api/v1/enrollments/"+id+"/withdrawal", id, nil, http.StatusOK)
+}
+
 func (c *Client) do(ctx context.Context, op, method, path, enrollmentID string, body []byte, okStatus ...int) (Result, error) {
 	call := Call{At: c.now().UTC(), Operation: op, Method: method, Path: path, RequestBody: string(body), EnrollmentID: enrollmentID}
 	start := time.Now()

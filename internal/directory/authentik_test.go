@@ -65,6 +65,15 @@ func (f *fakeAuthentik) handler(t *testing.T) http.Handler {
 			}
 			f.writes = append(f.writes, "update")
 			_ = json.NewEncoder(w).Encode(f.users[pk])
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/api/v3/core/users/"):
+			pk, _ := strconv.Atoi(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v3/core/users/"), "/"))
+			if _, ok := f.users[pk]; !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			delete(f.users, pk)
+			f.writes = append(f.writes, "delete")
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL)
 			w.WriteHeader(http.StatusNotFound)
@@ -118,5 +127,39 @@ func TestEnsurePhysicianCreatesThenUpdates(t *testing.T) {
 	missing := &directory.Authentik{BaseURL: base, Token: "dir-token", Group: "Nope"}
 	if err := missing.EnsurePhysician(ctx, p); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("missing group: %v", err)
+	}
+}
+
+func TestAuthentikDeletePhysician(t *testing.T) {
+	f := &fakeAuthentik{users: map[int]map[string]any{}}
+	srv := httptest.NewServer(f.handler(t))
+	t.Cleanup(srv.Close)
+	base, _ := url.Parse(srv.URL)
+	a := &directory.Authentik{BaseURL: base, Token: "dir-token", Group: "Vitalia Médicos"}
+	ctx := context.Background()
+	for _, n := range []string{"282812345", "282812346"} {
+		if err := a.EnsurePhysician(ctx, directory.Physician{CollegiateNumber: n, AdministrativeNumber: "A" + n, FullName: "Médico"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := a.DeletePhysician(ctx, "282812345"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.users) != 1 || f.users[2]["username"] != "282812346" {
+		t.Fatalf("users after delete = %v", f.users)
+	}
+	// Not found is a success.
+	if err := a.DeletePhysician(ctx, "282812345"); err != nil {
+		t.Fatalf("second delete: %v", err)
+	}
+	if err := a.DeletePhysician(ctx, ""); err == nil {
+		t.Fatal("an empty registration number must be refused")
+	}
+	// A wrong token surfaces as an API error.
+	bad := &directory.Authentik{BaseURL: base, Token: "nope", Group: "Vitalia Médicos"}
+	var apiErr *directory.APIError
+	if err := bad.DeletePhysician(ctx, "282812346"); !errors.As(err, &apiErr) || apiErr.Status != http.StatusForbidden {
+		t.Fatalf("bad token: %v", err)
 	}
 }

@@ -118,6 +118,8 @@ func (s *Server) Handler() http.Handler {
 	admin.HandleFunc("GET /gestion/profesionales/{id}", s.detail)
 	admin.HandleFunc("POST /gestion/profesionales/{id}/inscribir", s.enrolAgain)
 	admin.HandleFunc("POST /gestion/profesionales/{id}/desvincular", s.unbind)
+	admin.HandleFunc("GET /gestion/profesionales/{id}/eliminar", s.deleteConfirm)
+	admin.HandleFunc("POST /gestion/profesionales/{id}/eliminar", s.deletePost)
 	admin.HandleFunc("POST /gestion/inscripciones/{id}/{action}", s.act)
 	admin.HandleFunc("GET /gestion/registro", s.techLog)
 	admin.HandleFunc("POST /gestion/salir", s.logout)
@@ -358,6 +360,67 @@ func (s *Server) enrolAgain(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, fmt.Sprintf("/gestion/profesionales/%d", p.ID), http.StatusSeeOther)
 }
 
+// deleteConfirm asks before deleting: a click on "Eliminar médico" alone
+// deletes nothing.
+func (s *Server) deleteConfirm(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.practitionerFromPath(w, r)
+	if !ok {
+		return
+	}
+	s.render(w, r, "delete.html", map[string]any{"Title": "Eliminar a " + p.FullName, "P": p, "Nav": "list"})
+}
+
+func (s *Server) deletePost(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.practitionerFromPath(w, r)
+	if !ok {
+		return
+	}
+	res, err := s.service.DeletePractitioner(r.Context(), p, r.PostFormValue("solo_clinica") == "1")
+	var unsupported *enrollment.WithdrawalUnsupportedError
+	switch {
+	case errors.As(err, &unsupported):
+		w.WriteHeader(http.StatusConflict)
+		s.render(w, r, "delete.html", map[string]any{"Title": "Eliminar a " + p.FullName, "P": p, "Nav": "list", "Unsupported": true})
+		return
+	case err != nil:
+		s.flashError(w, "No se ha eliminado al médico.", err)
+		http.Redirect(w, r, fmt.Sprintf("/gestion/profesionales/%d", p.ID), http.StatusSeeOther)
+		return
+	}
+	text := map[string]string{
+		enrollment.DeletedWithdrawn: "Médico eliminado. Su inscripción se ha retirado en el sistema DoctorID.",
+		enrollment.DeletedCancelled: "Médico eliminado. Su inscripción se ha cancelado en el sistema DoctorID.",
+		enrollment.DeletedNothing:   "Médico eliminado. No había ninguna inscripción abierta en el sistema DoctorID.",
+		enrollment.DeletedLocalOnly: "Médico eliminado solo en la clínica. El sistema DoctorID conserva su inscripción.",
+	}[res.Outcome]
+	if res.DirectoryErr != nil {
+		s.flashWarning(w, text+" No se ha podido borrar su usuario del directorio de la clínica: bórralo a mano.", res.DirectoryErr)
+	} else {
+		setFlash(w, flash{Kind: "ok", Text: text})
+	}
+	http.Redirect(w, r, "/gestion/profesionales", http.StatusSeeOther)
+}
+
+// practitionerFromPath loads the practitioner of the {id} path value, or
+// answers 404.
+func (s *Server) practitionerFromPath(w http.ResponseWriter, r *http.Request) (store.Practitioner, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return store.Practitioner{}, false
+	}
+	p, err := s.store.Practitioner(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return store.Practitioner{}, false
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return store.Practitioner{}, false
+	}
+	return p, true
+}
+
 func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := r.PathValue("id")
@@ -487,6 +550,13 @@ func takeFlash(w http.ResponseWriter, r *http.Request) (flash, bool) {
 		return flash{}, false
 	}
 	return f, true
+}
+
+// flashWarning is a flash of kind "warn": the operation went through, with
+// something HR must know. The detail is the error text.
+func (s *Server) flashWarning(w http.ResponseWriter, text string, err error) {
+	s.logger.Warn(text, "err", err)
+	setFlash(w, flash{Kind: "warn", Text: text, Detail: err.Error()})
 }
 
 // flashError turns an adapter error into what the operator needs: the

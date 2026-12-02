@@ -1,0 +1,37 @@
+{{define "content"}}
+<section class="hero hero-compact">
+  <div class="wrap">
+    <p class="crumbs"><a href="/gestion/profesionales">Profesionales</a> <svg class="i"><use href="#i-chevron"/></svg> <a href="/gestion/profesionales/{{.P.ID}}">Ficha</a> <svg class="i"><use href="#i-chevron"/></svg> Eliminar</p>
+    <h1>Eliminar a {{.P.FullName}}</h1>
+    <p class="hero-lead">Colegiado <span class="mono">{{.P.CollegiateNumber}}</span></p>
+  </div>
+</section>
+
+<div class="wrap">
+  <section class="card state-card tone-bad">
+  {{if .Unsupported}}
+    <h2>El adaptador CGCOM todavía no puede retirar una inscripción completada</h2>
+    <p>No se ha eliminado nada. El adaptador no ofrece aún la retirada de inscripciones con el acceso habilitado.</p>
+    <p>Puedes eliminar al médico solo en la clínica. El adaptador conservará su inscripción en estado <span class="mono">COMPLETED</span>. Si lo das de alta otra vez, el adaptador devolverá esa misma inscripción.</p>
+    <div class="actions">
+      <form method="post" action="/gestion/profesionales/{{.P.ID}}/eliminar"><input type="hidden" name="solo_clinica" value="1"><button class="danger" type="submit">Eliminar solo en la clínica</button></form>
+      <form method="get" action="/gestion/profesionales/{{.P.ID}}"><button class="ghost" type="submit">Volver a la ficha</button></form>
+    </div>
+  {{else}}
+    <h2>¿Eliminar este médico?</h2>
+    <p>Esta acción no se puede deshacer. Esto es lo que pasará:</p>
+    <ul>
+      <li>Una inscripción en curso se cancelará en el sistema DoctorID.</li>
+      <li>Una inscripción con el acceso habilitado se retirará en el sistema DoctorID.</li>
+      <li>Se borrarán su ficha, sus inscripciones, su actividad y sus accesos registrados en Vitalia.</li>
+      <li>Se borrará su usuario del directorio de la clínica.</li>
+    </ul>
+    <p class="small muted">Después podrás darlo de alta e inscribirlo de nuevo.</p>
+    <div class="actions">
+      <form method="post" action="/gestion/profesionales/{{.P.ID}}/eliminar"><button class="danger" type="submit">Sí, eliminar médico</button></form>
+      <form method="get" action="/gestion/profesionales/{{.P.ID}}"><button class="ghost" type="submit">Volver a la ficha</button></form>
+    </div>
+  {{end}}
+  </section>
+</div>
+{{end}}

@@ -20,11 +20,13 @@ const (
 	RejectedByRegistry  State = "REJECTED_BY_REGISTRY"
 	Expired             State = "EXPIRED"
 	Cancelled           State = "CANCELLED"
+	Withdrawn           State = "WITHDRAWN"        // the platform withdrew a completed enrolment (contract 1.5.0)
+	DoctorIDRevoked     State = "DOCTORID_REVOKED" // the DoctorID was revoked (contract 1.5.0)
 )
 
 // Final states never change again: the platform enrols anew.
 func (s State) Final() bool {
-	return s == RejectedByRegistry || s == Expired || s == Cancelled
+	return s == RejectedByRegistry || s == Expired || s == Cancelled || s == Withdrawn || s == DoctorIDRevoked
 }
 
 // CanDecide reports whether confirm/reject is allowed.
@@ -34,6 +36,9 @@ func (s State) CanDecide() bool { return s == PendingConfirmation }
 func (s State) CanCancel() bool {
 	return s == Initiated || s == PendingAuthSources || s == PendingConfirmation
 }
+
+// CanWithdraw reports whether withdrawal is allowed.
+func (s State) CanWithdraw() bool { return s == Completed }
 
 // Enrollment is the body of the create and read responses and of the webhook.
 type Enrollment struct {

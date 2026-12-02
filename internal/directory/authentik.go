@@ -4,7 +4,7 @@
 // it (the DoctorID source links by that username).
 //
 // It talks to Authentik's REST API with the token of a service account whose
-// role only lets it view and add users and add them to groups.
+// role lets it view, add and delete users and add them to groups.
 package directory
 
 import (
@@ -116,6 +116,32 @@ func (a *Authentik) EnsurePhysician(ctx context.Context, p Physician) error {
 	return a.call(ctx, http.MethodPatch, fmt.Sprintf("/api/v3/core/users/%d/", u.PK), map[string]any{
 		"name": u.Name, "email": u.Email, "is_active": true, "groups": u.Groups, "attributes": u.Attributes,
 	}, nil)
+}
+
+// DeletePhysician deletes the user whose username is the registration
+// number. A user that does not exist is a success.
+func (a *Authentik) DeletePhysician(ctx context.Context, collegiateNumber string) error {
+	if collegiateNumber == "" {
+		return errors.New("directory: a physician needs a registration number")
+	}
+	var found struct {
+		Results []user `json:"results"`
+	}
+	if err := a.call(ctx, http.MethodGet, "/api/v3/core/users/?"+url.Values{"username": {collegiateNumber}}.Encode(), nil, &found); err != nil {
+		return err
+	}
+	for _, r := range found.Results {
+		if r.Username != collegiateNumber || r.PK == 0 {
+			continue
+		}
+		err := a.call(ctx, http.MethodDelete, fmt.Sprintf("/api/v3/core/users/%d/", r.PK), nil, nil)
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
+			return nil // deleted meanwhile
+		}
+		return err
+	}
+	return nil
 }
 
 func (a *Authentik) path() string {
