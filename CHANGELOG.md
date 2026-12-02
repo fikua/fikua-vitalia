@@ -8,6 +8,7 @@ Proposed version: v0.4.0.
 
 ### Added
 
+- `vitalia directory-sync [--reset-doctorid-bindings] [--dry-run]`: one-off command to move to another directory. It creates or updates every physician of the clinic's database in the configured directory, and with `--reset-doctorid-bindings` it clears every stored DoctorID binding. It logs the internal id and outcome per physician, continues after a failure and exits non-zero if any failed. It is idempotent. New `Store.ResetAllDoctorIDBindings`.
 - Delete a physician (`/gestion/profesionales/{id}/eliminar`): a danger button on the physician page, a confirmation page, then for each enrolment a read, a cancellation (open) or a withdrawal (`COMPLETED`), then a local delete in one transaction and the delete of the directory user. If the adapter cannot withdraw yet, a page offers *Eliminar solo en la clínica*. A directory failure after the delete is a warning.
 - `Client.Withdraw`: `POST /api/v1/enrollments/{id}/withdrawal` (contract 1.5.0, recorded in `adapter_calls` as `withdrawEnrollment`), and the final states `WITHDRAWN` and `DOCTORID_REVOKED`.
 - `DeletePhysician` in the Authentik and Keycloak directories. A user that does not exist is a success.
