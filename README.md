@@ -3,9 +3,9 @@
 A **fictitious clinic** used to test, end to end, how a real healthcare organisation integrates with DoctorID. The clinic has its own physicians and wants them to sign in to its systems with their DoctorID:
 
 1. **Enrolment.** HR registers each physician and enrols them through the enrolment API, server to server. When the physician has a DoctorID, HR reviews the registry data and confirms it.
-2. **Sign-in.** Physicians enter the professional area with **"Acceder con DoctorID"**. The clinic is an OpenID Connect client of the DoctorID identity provider (Authorization Code Flow, PKCE S256, `private_key_jwt`). Access is granted when the registration number in the ID Token belongs to a physician whose enrolment is `COMPLETED` and whose DoctorID is not revoked.
+2. **Sign-in.** Physicians enter the professional area with **"Acceder con DoctorID"**. In the deployed instances the clinic is an OpenID Connect client of its Keycloak realm, which redirects to the DoctorID identity provider. The clinic can also be a client of the DoctorID provider directly (Authorization Code Flow, PKCE S256, `private_key_jwt`), as in `make demo`. Access is granted when the registration number in the ID Token belongs to a physician whose enrolment is `COMPLETED` and whose DoctorID is not revoked.
 
-**Synthetic data only.** Live at `https://vitalia.fikua.com` (test accounts, credentials are not in this repo).
+**Synthetic data only.** Two live instances, each against one EUDIStack environment (see [Deployment](#deployment)): DEV at `https://vitalia-dev.fikua.com` and STG at `https://vitalia-stg.fikua.com`. Test accounts; credentials are not in this repo.
 
 ## Areas
 
@@ -13,7 +13,7 @@ A **fictitious clinic** used to test, end to end, how a real healthcare organisa
 | --- | --- | --- |
 | `/` | Anyone | The clinic's public website. |
 | `/profesional` | Physicians | Sign in with DoctorID; their space (agenda, verified identity). |
-| `/gestion` | HR (username and password) | Register physicians, enrolment, data review, delete a physician, technical log. |
+| `/gestion` | HR (sign in through the realm; username and password only as a test account) | Register physicians, enrolment, data review, delete a physician, technical log. |
 | `/webhooks/enrollments` | Enrolment API | Signed notifications (server to server). |
 | `/.well-known/jwks.json` | Identity provider | Public key of the clinic's client assertions. |
 
@@ -49,6 +49,13 @@ HR can delete a physician so the same test physician can be registered and enrol
 
 ## Sign-in with DoctorID (OIDC)
 
+In the deployed instances, sign-in goes through the instance's Keycloak realm (`vitalia-dev`, `vitalia-stg`):
+
+- HR signs in to `/gestion` through the realm (client `vitalia`). The token must list the group `Vitalia RRHH`.
+- Physicians sign in to `/profesional` through the realm, which redirects straight to the DoctorID identity provider: the EUDIStack Verifier of that environment.
+- Keycloak takes the claims from the ID token only and maps `personal_administrative_number` to the username. Its first-login flow only links accounts that already exist. HR registers the physician first. An unregistered DoctorID gets a clear message in the realm's theme.
+- The clinic's access rule is unchanged. The OIDC relying party details below apply to the clinic as a client of the realm (client secret) or of the DoctorID provider directly (`private_key_jwt`).
+
 - Redirect to the identity provider with `state`, `nonce` and a PKCE S256 challenge. The `state` is bound to the browser with a cookie.
 - On the callback, the clinic checks `state`, rejects an `iss` (RFC 9207) that is not its issuer, and redeems the code with a `private_key_jwt` assertion (ES256, audience the token endpoint). It then verifies the ID Token (signature, `iss`, `aud`, expiry, `nonce`).
 - The access rule reads `personal_administrative_number`, which holds the registration number in DoctorID v1:
@@ -64,8 +71,8 @@ HR can delete a physician so the same test physician can be registered and enrol
 cmd/vitalia          the clinic
 cmd/sendhook         sends a signed test webhook to a running instance
 cmd/cgcomkey         generates the CGCOM platform key; prints the public JWK
-cmd/fakeadapter      stand-ins of the enrolment API (REST and SCIM 2.0) and the identity provider, plus /_sim
-deploy/authentik     Authentik for the clinic: compose file and blueprint
+cmd/fakeadapter      local simulator of the enrolment API (REST and SCIM 2.0) and the identity provider, plus /_sim; not deployed
+deploy/authentik     Authentik for local development: compose file and blueprint; not deployed
 internal/cgcom       CGCOM integration: enrolment API client and types, platform key (ES256 JWK),
                      API token by private_key_jwt, webhook signature
 internal/webhook     the clinic's webhook receiver (stores signed events)
@@ -90,9 +97,11 @@ In `/_sim` (http://localhost:8091/_sim) you act as the physician, the registry a
 
 Scenarios depend on the registration number: one ending in `0` already has a DoctorID, and one starting with `999` gets `503 issuer_unavailable`.
 
-## The clinic with its own directory (Authentik)
+## Local development with Authentik
 
-The clinic can also keep its staff and physicians in [Authentik](https://goauthentik.io) (2026.8), as a real organisation keeps them in Entra ID or Okta. Everything on the Authentik side is configuration, in [`deploy/authentik/blueprints/vitalia.yaml`](deploy/authentik/blueprints/vitalia.yaml):
+**Not deployed.** The Authentik instance was retired (its database is kept until 2026-12-09, fikua-platform-iac#159). The deployed instances use Keycloak. The Authentik directory implementation is still in the code and `deploy/authentik` and `fakeadapter` stay for local development (`make demo`, `make demo-authentik`).
+
+Locally the clinic can keep its staff and physicians in [Authentik](https://goauthentik.io) (2026.8), as a real organisation keeps them in Entra ID or Okta. Everything on the Authentik side is configuration, in [`deploy/authentik/blueprints/vitalia.yaml`](deploy/authentik/blueprints/vitalia.yaml):
 
 | What | How |
 | --- | --- |
@@ -101,7 +110,7 @@ The clinic can also keep its staff and physicians in [Authentik](https://goauthe
 | DoctorID federation | The DoctorID identity provider (CGCOM Verifier) is an OIDC source with a **DoctorID** button on the login page. The sign-in is linked to the account whose username is the presented `personal_administrative_number`. There is no enrolment flow, so a DoctorID from outside the clinic is refused by Authentik. |
 | Vitalia | OIDC client with a client secret. HR signs in to `/gestion` with their account, and the token must list `Vitalia RRHH`. Physicians sign in to `/profesional` through Authentik and DoctorID. A `doctorid` scope puts the registration number in `personal_administrative_number`, so the clinic's access rule is unchanged. |
 
-The SCIM front of the enrolment service is a **proposal**, simulated in `fakeadapter` (`/scim/v2`):
+The SCIM front of the enrolment service was a **proposal**, simulated only in `fakeadapter` (`/scim/v2`). There is no SCIM in the deployed instances (Keycloak 26.8 does not push SCIM):
 
 - creating a user enrols the physician;
 - `active=false` or `DELETE` cancels the open enrolment;
@@ -132,14 +141,14 @@ When `VITALIA_DIRECTORY_URL` is set, each physician HR registers is created or u
 
 | Kind | Variables | Notes |
 | --- | --- | --- |
-| `authentik` (default) | `VITALIA_DIRECTORY_URL`, `VITALIA_DIRECTORY_TOKEN` | API token of a service account that can view, add and delete users and add them to groups. |
-| `keycloak` | `VITALIA_DIRECTORY_URL`, `VITALIA_DIRECTORY_REALM`, `VITALIA_DIRECTORY_CLIENT_ID` (default `vitalia-directory`), `VITALIA_DIRECTORY_CLIENT_SECRET` | Admin REST API with `client_credentials`. In production the URL is the internal `http://keycloak:8080`, as the public host does not serve `/admin`. |
+| `authentik` (default; local development only) | `VITALIA_DIRECTORY_URL`, `VITALIA_DIRECTORY_TOKEN` | API token of a service account that can view, add and delete users and add them to groups. |
+| `keycloak` (both deployed instances) | `VITALIA_DIRECTORY_URL`, `VITALIA_DIRECTORY_REALM`, `VITALIA_DIRECTORY_CLIENT_ID` (default `vitalia-directory`), `VITALIA_DIRECTORY_CLIENT_SECRET` | Admin REST API with `client_credentials`. In production the URL is the internal `http://keycloak:8080`, as the public host does not serve `/admin`. |
 
 The Keycloak client is confidential and has a service account with the `realm-management` roles `view-users`, `manage-users` (also needed to delete users) and `query-groups`. The group must exist. The full name goes in `firstName`, so the realm's user profile must make `lastName` optional. Attributes other than the ones above are kept on update.
 
 ### Moving to another directory
 
-The clinic's database is the source of truth of the physicians HR registered. To move to another directory (for example, from Authentik to a Keycloak realm), point the `VITALIA_DIRECTORY_*` variables at the new one and run, with the same environment as the server:
+The clinic's database is the source of truth of the physicians HR registered. To move to another directory (for example, from Authentik to a Keycloak realm, as done for DEV), point the `VITALIA_DIRECTORY_*` variables at the new one and run, with the same environment as the server:
 
 ```sh
 vitalia directory-sync --dry-run                         # only log what it would do
@@ -155,15 +164,30 @@ Telemetry and audit follow the Fikua observability convention (fikua-docs `conv-
 
 ## Deployment
 
-The image is `fikua/vitalia`, built by [`release.yml`](.github/workflows/release.yml) on every push to `main`. It runs on the Fikua VPS behind Traefik and Cloudflare, with the configuration in `fikua-platform-iac/projects/vitalia/`. In phase 1 the simulators run next to it; the simulated identity provider is at `vitalia-idp.fikua.com`.
+The image is `fikua/vitalia`, built by [`release.yml`](.github/workflows/release.yml) on every push to `main`. It runs on the Fikua VPS behind Traefik and Cloudflare. There are two instances, both on the platform Keycloak (fikua-docs ADR 0013, amended). Each one works against one EUDIStack environment:
+
+| | DEV | STG |
+| --- | --- | --- |
+| Clinic | `https://vitalia-dev.fikua.com` | `https://vitalia-stg.fikua.com` |
+| Realm | `vitalia-dev` (`https://auth.fikua.com/realms/vitalia-dev`) | `vitalia-stg` |
+| EUDIStack | adapter `https://cgcom.dev.eudistack.net/cgcom-adapter`, Verifier `https://cgcom.dev.eudistack.net/verifier` | adapter and Verifier on `cgcom.stg.eudistack.net` |
+| Config in `fikua-platform-iac` | `projects/fikua-vitalia` | `projects/fikua-vitalia-stg` |
+
+- `https://vitalia.fikua.com` answers `301` to `vitalia-dev`.
+- The realms are defined in `tofu/keycloak/vitalia.tf` of `fikua-platform-iac` (module `modules/vitalia-realm`).
+- Both instances use `VITALIA_DIRECTORY_KIND=keycloak`: physicians are created, updated and deleted in the realm.
+- The header chip shows the environment (`VITALIA_ENV_LABEL`).
+- The simulator `fakeadapter` is no longer deployed.
 
 To check a deployment (TLS, routing, secret):
 
 ```sh
 export VITALIA_WEBHOOK_SECRET=...   # same value as on the host
-make sendhook     URL=https://vitalia.fikua.com/webhooks/enrollments   # expects 200
-make sendhook-bad URL=https://vitalia.fikua.com/webhooks/enrollments   # expects 401
+make sendhook     URL=https://vitalia-dev.fikua.com/webhooks/enrollments   # expects 200
+make sendhook-bad URL=https://vitalia-dev.fikua.com/webhooks/enrollments   # expects 401
 ```
+
+Use `vitalia-stg` for STG, with that instance's secret.
 
 ## License
 

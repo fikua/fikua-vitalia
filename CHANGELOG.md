@@ -6,6 +6,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versio
 
 Proposed version: v0.4.0.
 
+### Documentation
+
+- README: two live instances on the platform Keycloak (DEV `vitalia-dev.fikua.com`, STG `vitalia-stg.fikua.com`) with their realms, EUDIStack environments and `fikua-platform-iac` config; sign-in through the realm; Authentik section renamed "Local development with Authentik" and marked as not deployed; SCIM noted as simulated only; removed the phase 1 and `vitalia-idp.fikua.com` references.
+
 ### Added
 
 - `vitalia directory-sync [--reset-doctorid-bindings] [--dry-run]`: one-off command to move to another directory. It creates or updates every physician of the clinic's database in the configured directory, and with `--reset-doctorid-bindings` it clears every stored DoctorID binding. It logs the internal id and outcome per physician, continues after a failure and exits non-zero if any failed. It is idempotent. New `Store.ResetAllDoctorIDBindings`.
