@@ -42,6 +42,7 @@ type Config struct {
 	PublicURL        string // where the identity provider sends the browser back after logout
 	CookieSecure     bool
 	AdapterHost      string // shown in the technical log, never the token
+	EnvLabel         string // environment name (DEV, STG) for the header chip and page titles; empty = none
 
 	// Staff sign-in with the clinic's identity provider; nil disables it.
 	StaffLogin *doctorlogin.Client
@@ -433,6 +434,8 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, dat
 	if _, ok := data["Area"]; !ok {
 		data["Area"] = "admin"
 	}
+	data["EnvLabel"] = s.cfg.EnvLabel
+	data["EnvClass"] = strings.ToLower(s.cfg.EnvLabel)
 	var buf bytes.Buffer
 	if err := t.ExecuteTemplate(&buf, "layout.html", data); err != nil {
 		s.logger.Error("render", "page", page, "err", err)

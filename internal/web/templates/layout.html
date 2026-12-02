@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}} · Clínica Vitalia</title>
+<title>{{.Title}} · Clínica Vitalia{{if .EnvLabel}} · {{.EnvLabel}}{{end}}</title>
 <link rel="stylesheet" href="{{asset "app.css"}}">
 <link rel="icon" href="{{asset "favicon.svg"}}" type="image/svg+xml">
 </head>
@@ -36,7 +36,7 @@
   <div class="wrap utility-inner">
     <span>Clínica Vitalia · Barcelona</span>
     <span class="utility-right">
-      <span class="env-chip">Entorno de pruebas · datos sintéticos</span>
+      <span class="env-chip{{if .EnvLabel}} env-chip--{{.EnvClass}}{{end}}">{{if .EnvLabel}}Entorno {{.EnvLabel}}{{else}}Entorno de pruebas{{end}} · datos sintéticos</span>
       <a class="utility-link" href="/profesional">Área profesional</a>
       <a class="utility-link" href="/gestion/profesionales">Gestión</a>
       {{if eq .Area "admin"}}<form method="post" action="/gestion/salir"><button class="utility-link" type="submit"><svg class="i"><use href="#i-logout"/></svg>Salir de gestión</button></form>{{end}}

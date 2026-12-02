@@ -71,6 +71,12 @@ p { margin: 0 0 12px; }
 .utility-right { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
 .utility form { margin: 0; }
 .env-chip { background: rgb(255 255 255 / .1); color: #ffd98a; border-radius: 999px; padding: 2px 10px; font-weight: 600; }
+.env-chip--dev { background: #d9f3f0; color: #0b5551; }
+.env-chip--stg { background: #fde0c2; color: #7a3a00; }
+@media (prefers-color-scheme: dark) {
+  .env-chip--dev { background: #0f3836; color: #6be3da; }
+  .env-chip--stg { background: #4a2a0a; color: #ffc27a; }
+}
 .utility-link { background: none; border: 0; color: #fff; font: inherit; font-weight: 600; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; padding: 4px 0; }
 .utility-link .i { width: 15px; height: 15px; }
 .site-header { background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }

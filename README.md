@@ -110,6 +110,21 @@ Start `demo-authentik` first: Authentik reads the DoctorID JWKS from the simulat
 
 Environment variables, read once at startup; the process refuses to start if one is missing or invalid. See [`.env.example`](.env.example). No secret goes in this repo or in the logs.
 
+### Environment label
+
+`VITALIA_ENV_LABEL` (optional, for example `DEV` or `STG`; 1 to 16 letters, digits or hyphens) names the environment. The header chip reads `Entorno <LABEL> · datos sintéticos` and each page title ends with ` · <LABEL>`. `DEV` and `STG` have their own chip colour. Empty keeps the plain chip.
+
+### Directory kinds
+
+When `VITALIA_DIRECTORY_URL` is set, each physician HR registers is created or updated in the clinic's directory: username = registration number, attributes `collegiate_number`, `administrative_number`, `specialty` and `provisioned_by=vitalia`, member of the group `VITALIA_DIRECTORY_GROUP` (default `Vitalia Médicos`). `VITALIA_DIRECTORY_KIND` picks the implementation:
+
+| Kind | Variables | Notes |
+| --- | --- | --- |
+| `authentik` (default) | `VITALIA_DIRECTORY_URL`, `VITALIA_DIRECTORY_TOKEN` | API token of a service account that can view and add users and add them to groups. |
+| `keycloak` | `VITALIA_DIRECTORY_URL`, `VITALIA_DIRECTORY_REALM`, `VITALIA_DIRECTORY_CLIENT_ID` (default `vitalia-directory`), `VITALIA_DIRECTORY_CLIENT_SECRET` | Admin REST API with `client_credentials`. In production the URL is the internal `http://keycloak:8080`, as the public host does not serve `/admin`. |
+
+The Keycloak client is confidential and has a service account with the `realm-management` roles `view-users`, `manage-users` and `query-groups`. The group must exist. The full name goes in `firstName`, so the realm's user profile must make `lastName` optional. Attributes other than the ones above are kept on update.
+
 Telemetry and audit follow the Fikua observability convention (fikua-docs `conv-observability.md`): with `OTEL_EXPORTER_OTLP_ENDPOINT` set, both binaries (`vitalia`, `fakeadapter` as `vitalia-sim`) send traces, metrics and logs to the platform Collector; without it, logs only go to stdout. Set `OTEL_RESOURCE_ATTRIBUTES=service.namespace=vitalia,deployment.environment=prd`. The audit catalogue (registrations, enrolment decisions, sign-ins, refusals; internal identifiers only) is in [`internal/audit`](internal/audit/audit.go), and every operation is counted in `vitalia.business.operations`.
 
 ## Deployment

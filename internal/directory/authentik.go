@@ -43,15 +43,20 @@ type Authentik struct {
 	groupPK string
 }
 
-// APIError is an unexpected answer of the Authentik API.
+// APIError is an unexpected answer of the Authentik or Keycloak API.
 type APIError struct {
 	Method, Path string
 	Status       int
 	Body         string
+	System       string // "authentik" when empty, or "keycloak"
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("authentik %s %s: HTTP %d %s", e.Method, e.Path, e.Status, e.Body)
+	system := e.System
+	if system == "" {
+		system = "authentik"
+	}
+	return fmt.Sprintf("%s %s %s: HTTP %d %s", system, e.Method, e.Path, e.Status, e.Body)
 }
 
 type user struct {

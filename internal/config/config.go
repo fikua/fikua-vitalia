@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -54,11 +55,21 @@ type Config struct {
 	OIDCSigningKey *ecdsa.PrivateKey // private_key_jwt (the DoctorID IdP directly); or
 	OIDCSecret     string            // client secret (the clinic's IdP, which federates DoctorID)
 
-	// The clinic's directory (Authentik API): physicians HR registers are
-	// provisioned there. Disabled when DirectoryURL is nil.
+	// EnvLabel names the environment (DEV, STG) in the header chip and the
+	// page titles. Empty shows the plain label.
+	EnvLabel string
+
+	// The clinic's directory (Authentik or Keycloak admin API): physicians HR
+	// registers are provisioned there. Disabled when DirectoryURL is nil.
+	DirectoryKind  string // "authentik" (default) or "keycloak"
 	DirectoryURL   *url.URL
-	DirectoryToken string
 	DirectoryGroup string
+	// Authentik: API token of the service account.
+	DirectoryToken string
+	// Keycloak: realm and the confidential client (service account) it uses.
+	DirectoryRealm        string
+	DirectoryClientID     string
+	DirectoryClientSecret string
 
 	// Sign-in of the management staff with the clinic's identity provider
 	// (Authentik). Disabled when StaffOIDCIssuer is empty.
@@ -77,6 +88,14 @@ type Config struct {
 }
 
 const minSecretLen = 32
+
+// Directory kinds of VITALIA_DIRECTORY_KIND.
+const (
+	DirectoryAuthentik = "authentik"
+	DirectoryKeycloak  = "keycloak"
+)
+
+var envLabelRe = regexp.MustCompile(`^[A-Za-z0-9-]{1,16}$`)
 
 // Load parses the configuration from getenv (os.Getenv in production).
 func Load(getenv func(string) string) (Config, error) {
@@ -183,8 +202,21 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, errors.New("VITALIA_DIRECTORY_URL must be an absolute http(s) URL"))
 		}
 		c.DirectoryURL = u
-		c.DirectoryToken = required("VITALIA_DIRECTORY_TOKEN")
 		c.DirectoryGroup = get("VITALIA_DIRECTORY_GROUP", "Vitalia Médicos")
+		switch c.DirectoryKind = strings.ToLower(get("VITALIA_DIRECTORY_KIND", DirectoryAuthentik)); c.DirectoryKind {
+		case DirectoryAuthentik:
+			c.DirectoryToken = required("VITALIA_DIRECTORY_TOKEN")
+		case DirectoryKeycloak:
+			c.DirectoryRealm = required("VITALIA_DIRECTORY_REALM")
+			c.DirectoryClientID = get("VITALIA_DIRECTORY_CLIENT_ID", "vitalia-directory")
+			c.DirectoryClientSecret = required("VITALIA_DIRECTORY_CLIENT_SECRET")
+		default:
+			errs = append(errs, errors.New("VITALIA_DIRECTORY_KIND must be authentik or keycloak"))
+		}
+	}
+
+	if c.EnvLabel = strings.TrimSpace(getenv("VITALIA_ENV_LABEL")); c.EnvLabel != "" && !envLabelRe.MatchString(c.EnvLabel) {
+		errs = append(errs, errors.New("VITALIA_ENV_LABEL must be 1 to 16 letters, digits or hyphens"))
 	}
 
 	if c.StaffOIDCIssuer = strings.TrimSpace(getenv("VITALIA_STAFF_OIDC_ISSUER")); c.StaffOIDCIssuer != "" {
