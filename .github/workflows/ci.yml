@@ -43,7 +43,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: fikua/fikua-platform-ci-workflows/.github/workflows/image-release.yml@2d40554f8f019fc7e0968d97e6dc27f2b4778352  # v1.1.0
+    uses: fikua/fikua-platform-ci-workflows/.github/workflows/image-release.yml@6229e9436071aa7ed6c94c042d8052c628c3b7d0  # v2.0.0
     with:
       image: vitalia
       dockerhub: false
