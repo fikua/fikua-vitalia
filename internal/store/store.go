@@ -400,7 +400,13 @@ func (s *Store) DeletePractitioner(ctx context.Context, id int64) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := s.deletePractitioner(ctx, tx, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
 
+func (s *Store) deletePractitioner(ctx context.Context, tx txn, id int64) error {
 	of := `(SELECT id FROM enrollments WHERE practitioner_id = ?)`
 	steps := []struct {
 		what, query string
@@ -425,7 +431,7 @@ func (s *Store) DeletePractitioner(ctx context.Context, id int64) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	return tx.Commit()
+	return nil
 }
 
 // EnrollmentDeleted reports whether the enrolment was deleted with its

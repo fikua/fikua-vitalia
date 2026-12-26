@@ -39,6 +39,25 @@ HR can delete a physician so the same test physician can be registered and enrol
 - Then the directory user (username = registration number) is deleted. If that fails, the physician stays deleted and HR gets a warning that names the directory. The user is kept when another physician has the same registration number.
 - The audit event `practitioner.deleted` has the internal id and the outcome (`withdrawn`, `cancelled`, `none`, `local_only`).
 
+### Data retention
+
+The clinic deletes the personal data it no longer needs. The clean-up runs at startup and every 24 hours.
+
+| Data | Kept for |
+| --- | --- |
+| `webhook_events`, `adapter_calls`, denied sign-ins | 30 days |
+| Granted sign-ins | 90 days |
+| A physician, their enrolments and their directory user | 90 days without activity |
+| `deleted_enrollments` (ids only) | No limit: a late webhook must not create the physician again |
+
+- Activity is the registration (also when HR registers or enrols the physician again), a granted sign-in or a change in an enrolment. A refresh that changes nothing does not count.
+- Registering or enrolling a physician again sets their registration date (*Alta*) to that moment. The clean-up counts from there.
+- Registrations, sign-ins and enrolment changes wait while the clean-up deletes a physician, so none is lost. The lock is in memory: run one process per database.
+- The clean-up never calls the adapter. The enrolment stays there, and the adapter returns it if HR registers the physician again.
+- If the directory fails, that physician is kept and the next run tries again. The log has the internal id only.
+- The directory user is kept while another physician has the same registration number.
+- `vitalia retention-count` logs how many rows per table the clean-up would delete now. It deletes nothing.
+
 ### Webhook receiver
 
 - `X-EUDIStack-Signature: t=<unix>,v1=<hex>`, `v1 = HMAC-SHA256(secret, "<t>.<raw body>")`. The signature is checked on the raw bytes before parsing, with a constant-time comparison. Several `v1` values are accepted, so the secret can be rotated.

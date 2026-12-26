@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fikua/fikua-vitalia/internal/cgcom"
@@ -26,6 +27,10 @@ type Service struct {
 	logger           *slog.Logger
 	refreshOnWebhook bool
 	wake             chan struct{}
+	// cleaning lets the clean-up delete a physician only while nobody
+	// registers them, signs in or changes their enrolment. One process runs
+	// per database, so a lock in memory is enough.
+	cleaning sync.RWMutex
 
 	// AdoptAfter is how long an event for an enrolment the clinic did not
 	// open waits before the clinic adopts it by registration number. Those
@@ -101,6 +106,7 @@ func (s *Service) Enrol(ctx context.Context, in NewPractitioner) (store.Practiti
 		return store.Practitioner{}, &ValidationError{Fields: fields}
 	}
 
+	defer s.HoldCleanUp()()
 	p, err := s.store.FindOrCreatePractitioner(ctx, store.Practitioner{
 		FullName: in.FullName, AdministrativeNumber: in.AdministrativeNumber, CollegiateNumber: in.CollegiateNumber,
 		Specialty: in.Specialty, Email: in.Email,
@@ -108,7 +114,7 @@ func (s *Service) Enrol(ctx context.Context, in NewPractitioner) (store.Practiti
 	if err != nil {
 		return store.Practitioner{}, err
 	}
-	return p, s.EnrolAgain(ctx, p)
+	return p, s.enrolAgain(ctx, p)
 }
 
 // EnrolAgain asks the adapter to enrol an existing practitioner: after a
@@ -116,6 +122,16 @@ func (s *Service) Enrol(ctx context.Context, in NewPractitioner) (store.Practiti
 // physician exists in the clinic's identity provider; a failure there is a
 // *DirectoryError, returned only when the enrolment itself went fine.
 func (s *Service) EnrolAgain(ctx context.Context, p store.Practitioner) error {
+	defer s.HoldCleanUp()()
+	return s.enrolAgain(ctx, p)
+}
+
+func (s *Service) enrolAgain(ctx context.Context, p store.Practitioner) error {
+	// The adapter can answer with an enrolment that did not change: without
+	// this the clean-up would delete a physician HR has just registered.
+	if err := s.store.MarkRegistered(ctx, p.ID); err != nil {
+		return err
+	}
 	var dirErr error
 	if s.Directory != nil {
 		if err := s.Directory.EnsurePhysician(ctx, directory.Physician{CollegiateNumber: p.CollegiateNumber,
@@ -147,6 +163,7 @@ func (s *Service) enrol(ctx context.Context, p store.Practitioner) error {
 
 // Refresh reads the enrolment from the adapter: the source of truth.
 func (s *Service) Refresh(ctx context.Context, id string) error {
+	defer s.HoldCleanUp()()
 	res, err := s.client.GetEnrollment(ctx, id)
 	if err != nil {
 		return err
@@ -157,6 +174,7 @@ func (s *Service) Refresh(ctx context.Context, id string) error {
 
 // Decide confirms or rejects the physician's DoctorID data.
 func (s *Service) Decide(ctx context.Context, id string, d cgcom.Decision) error {
+	defer s.HoldCleanUp()()
 	res, err := s.client.Decide(ctx, id, d)
 	if err != nil {
 		return err
@@ -167,6 +185,7 @@ func (s *Service) Decide(ctx context.Context, id string, d cgcom.Decision) error
 
 // Cancel cancels the enrolment.
 func (s *Service) Cancel(ctx context.Context, id string) error {
+	defer s.HoldCleanUp()()
 	res, err := s.client.Cancel(ctx, id)
 	if err != nil {
 		return err
@@ -224,6 +243,7 @@ func (s *Service) ProcessPending(ctx context.Context) {
 }
 
 func (s *Service) apply(ctx context.Context, rec store.WebhookEvent) (status, detail string, refresh bool) {
+	defer s.HoldCleanUp()()
 	var ev cgcom.Event
 	if err := json.Unmarshal([]byte(rec.RawBody), &ev); err != nil {
 		return store.WebhookError, "body is not valid JSON: " + err.Error(), false

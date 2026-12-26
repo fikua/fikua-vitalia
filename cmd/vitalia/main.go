@@ -40,6 +40,11 @@ func main() {
 		flushTelemetry(shutdown) // os.Exit skips the deferred call
 		os.Exit(code)
 	}
+	if len(os.Args) > 1 && os.Args[1] == "retention-count" {
+		code := runRetentionCount(logger)
+		flushTelemetry(shutdown)
+		os.Exit(code)
+	}
 	if err := run(logger); err != nil {
 		logger.Error("vitalia stopped", "err", err)
 		os.Exit(1)
@@ -119,6 +124,7 @@ func run(logger *slog.Logger) error {
 	var wg sync.WaitGroup
 	// Short safety-net interval: it also adopts the directory's enrolments.
 	wg.Go(func() { svc.Run(ctx, 10*time.Second) })
+	wg.Go(func() { svc.RunCleanUp(ctx, 24*time.Hour) })
 
 	errc := make(chan error, 1)
 	go func() {

@@ -12,6 +12,10 @@ Proposed version: v0.4.0.
 
 ### Added
 
+- Data retention: a clean-up at startup and every 24 hours deletes webhook events, adapter calls and denied sign-ins after 30 days, granted sign-ins after 90, and physicians (with their enrolments and directory user) after 90 days without activity. It never calls the adapter (fikua-platform-iac#114).
+- `vitalia retention-count`: logs how many rows per table the clean-up would delete, and deletes nothing.
+- The DoctorID sign-in page warns not to use a credential with real data.
+- Outcome `expired` of the audit event `practitioner.deleted`.
 - `vitalia directory-sync [--reset-doctorid-bindings] [--dry-run]`: one-off command to move to another directory. It creates or updates every physician of the clinic's database in the configured directory, and with `--reset-doctorid-bindings` it clears every stored DoctorID binding. It logs the internal id and outcome per physician, continues after a failure and exits non-zero if any failed. It is idempotent. New `Store.ResetAllDoctorIDBindings`.
 - Delete a physician (`/gestion/profesionales/{id}/eliminar`): a danger button on the physician page, a confirmation page, then for each enrolment a read, a cancellation (open) or a withdrawal (`COMPLETED`), then a local delete in one transaction and the delete of the directory user. If the adapter cannot withdraw yet, a page offers *Eliminar solo en la clínica*. A directory failure after the delete is a warning.
 - `Client.Withdraw`: `POST /api/v1/enrollments/{id}/withdrawal` (contract 1.5.0, recorded in `adapter_calls` as `withdrawEnrollment`), and the final states `WITHDRAWN` and `DOCTORID_REVOKED`.
