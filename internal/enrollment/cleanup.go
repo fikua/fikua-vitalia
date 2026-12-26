@@ -59,7 +59,7 @@ func (s *Service) CleanUp(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		ok, err := s.store.DeleteInactivePractitioner(ctx, id, cutoffs.Activity, s.deleteDirectoryUser)
+		ok, err := s.deleteInactive(ctx, id, cutoffs.Activity)
 		if err != nil {
 			failed++
 			s.logger.Error("clean-up of an inactive physician failed; the next run tries again", "practitioner_id", id, "reason", failureReason(err))
@@ -72,6 +72,20 @@ func (s *Service) CleanUp(ctx context.Context) {
 	}
 	s.logger.Info("clean-up done", "webhook_events", logs.WebhookEvents, "adapter_calls", logs.AdapterCalls,
 		"login_events", logs.LoginEvents, "practitioners", deleted, "practitioners_failed", failed)
+}
+
+func (s *Service) deleteInactive(ctx context.Context, id int64, since time.Time) (bool, error) {
+	s.cleaning.Lock()
+	defer s.cleaning.Unlock()
+	return s.store.DeleteInactivePractitioner(ctx, id, since, s.deleteDirectoryUser)
+}
+
+// HoldCleanUp keeps the clean-up from deleting a physician until the returned
+// function is called. Hold it from reading a physician to storing their
+// activity, and never twice in the same call chain: that can deadlock.
+func (s *Service) HoldCleanUp() (release func()) {
+	s.cleaning.RLock()
+	return s.cleaning.RUnlock
 }
 
 // deleteDirectoryUser deletes the physician's directory user, unless another

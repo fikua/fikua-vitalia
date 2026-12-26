@@ -110,19 +110,12 @@ func (s *Server) proCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	decision, err := doctorlogin.Decide(ctx, s.store, id)
+	decision, err := s.decideLogin(r, id)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	ev := store.LoginEvent{PractitionerID: decision.Practitioner.ID, CollegiateNumber: id.CollegiateNumber,
-		Subject: id.Subject, ACR: id.ACR, AMR: strings.Join(id.AMR, " "), Claims: id.RawClaims}
 	if !decision.Granted {
-		ev.Outcome, ev.Reason = store.LoginDenied, decision.Reason
-		if decision.State != "" {
-			ev.Detail = "estado " + string(decision.State)
-		}
-		s.recordLogin(r, ev)
 		audit.AuthRejected(ctx, "profesional", string(decision.Reason))
 		s.logger.Info("DoctorID login denied", "reason", decision.Reason)
 		w.WriteHeader(http.StatusForbidden)
@@ -130,14 +123,32 @@ func (s *Server) proCallback(w http.ResponseWriter, r *http.Request) {
 			"Reason": decision.Reason, "State": decision.State, "Identity": id})
 		return
 	}
-	ev.Outcome = store.LoginGranted
-	s.recordLogin(r, ev)
 	s.logger.Info("DoctorID login granted", "practitioner_id", decision.Practitioner.ID)
 	audit.ProfessionalSignedIn(ctx, decision.Practitioner.ID)
 	http.SetCookie(w, &http.Cookie{Name: doctorCookie, Path: "/", HttpOnly: true, Secure: s.cfg.CookieSecure,
 		SameSite: http.SameSiteLaxMode, MaxAge: int(sessionTTL.Seconds()),
 		Value: s.doctors.createWith(&doctorSession{PractitionerID: decision.Practitioner.ID, Identity: id, LoginAt: time.Now()})})
 	http.Redirect(w, r, "/profesional", http.StatusSeeOther)
+}
+
+// decideLogin applies the access rule and stores the attempt. The clean-up
+// waits meanwhile: it must not delete a physician who is signing in.
+func (s *Server) decideLogin(r *http.Request, id doctorlogin.Identity) (doctorlogin.Decision, error) {
+	defer s.service.HoldCleanUp()()
+	d, err := doctorlogin.Decide(r.Context(), s.store, id)
+	if err != nil {
+		return d, err
+	}
+	ev := store.LoginEvent{Outcome: store.LoginGranted, PractitionerID: d.Practitioner.ID, CollegiateNumber: id.CollegiateNumber,
+		Subject: id.Subject, ACR: id.ACR, AMR: strings.Join(id.AMR, " "), Claims: id.RawClaims}
+	if !d.Granted {
+		ev.Outcome, ev.Reason = store.LoginDenied, d.Reason
+		if d.State != "" {
+			ev.Detail = "estado " + string(d.State)
+		}
+	}
+	s.recordLogin(r, ev)
+	return d, nil
 }
 
 func (s *Server) recordLogin(r *http.Request, ev store.LoginEvent) {

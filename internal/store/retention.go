@@ -88,7 +88,23 @@ func (s *Store) DeleteExpiredLogs(ctx context.Context, c Cutoffs) (Expired, erro
 		}
 		*st.n, _ = res.RowsAffected()
 	}
-	return e, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return Expired{}, fmt.Errorf("delete expired logs: %w", err)
+	}
+	return e, nil
+}
+
+// MarkRegistered dates the physician's registration now: HR registered them
+// again. It returns ErrNotFound when there is no such practitioner.
+func (s *Store) MarkRegistered(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE practitioners SET created_at = ? WHERE id = ?`, ts(s.now()), id)
+	if err != nil {
+		return fmt.Errorf("mark practitioner registered: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // InactivePractitioners returns the ids of the physicians without activity
@@ -112,8 +128,9 @@ func (s *Store) InactivePractitioners(ctx context.Context, since time.Time) ([]i
 
 // DeleteInactivePractitioner deletes a physician like DeletePractitioner, but
 // only if they still have no activity since the cutoff: it reports false when
-// they do, or when they are already gone. The row stays locked meanwhile, so
-// a new enrolment waits. beforeCommit runs last; its error undoes the delete.
+// they do, or when they are already gone. beforeCommit runs last; its error
+// undoes the delete. The row lock does not stop every writer (a sign-in only
+// adds a login event): the caller must keep them out (enrollment.HoldCleanUp).
 func (s *Store) DeleteInactivePractitioner(ctx context.Context, id int64, since time.Time, beforeCommit func(context.Context, Practitioner) error) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

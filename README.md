@@ -50,7 +50,8 @@ The clinic deletes the personal data it no longer needs. The clean-up runs at st
 | A physician, their enrolments and their directory user | 90 days without activity |
 | `deleted_enrollments` (ids only) | No limit: a late webhook must not create the physician again |
 
-- Activity is the registration, a granted sign-in or a change in an enrolment. A refresh that changes nothing does not count.
+- Activity is the registration (also when HR registers or enrols the physician again), a granted sign-in or a change in an enrolment. A refresh that changes nothing does not count.
+- Registrations, sign-ins and enrolment changes wait while the clean-up deletes a physician, so none is lost. The lock is in memory: run one process per database.
 - The clean-up never calls the adapter. The enrolment stays there, and the adapter returns it if HR registers the physician again.
 - If the directory fails, that physician is kept and the next run tries again. The log has the internal id only.
 - The directory user is kept while another physician has the same registration number.

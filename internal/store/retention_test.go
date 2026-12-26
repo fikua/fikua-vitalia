@@ -82,6 +82,19 @@ func TestInactivePractitioners_WhatCountsAsActivity(t *testing.T) {
 		{"enrolment without a date from the adapter", func(t *testing.T, st *store.Store, id int64) {
 			upsert(t, st, id, cgcom.Enrollment{ID: "e1", State: cgcom.Initiated})
 		}, true},
+		{"enrolment stored after the cutoff with an older date from the adapter", func(t *testing.T, st *store.Store, id int64) {
+			upsert(t, st, id, cgcom.Enrollment{ID: "e1", State: cgcom.Initiated, UpdatedAt: at(-200)})
+			backdate(t, st, `UPDATE practitioners SET created_at = $1`, now.Add(-200*day))
+			backdate(t, st, `UPDATE enrollments SET created_at = $1`, now.Add(11*day))
+		}, false},
+		{"refresh after the cutoff that changes nothing", func(t *testing.T, st *store.Store, id int64) {
+			upsert(t, st, id, cgcom.Enrollment{ID: "e1", State: cgcom.Initiated, UpdatedAt: at(-1)})
+			backdate(t, st, `UPDATE enrollments SET synced_at = $1`, now.Add(11*day))
+		}, true},
+		{"enrolment without a date from the adapter, received after the cutoff", func(t *testing.T, st *store.Store, id int64) {
+			upsert(t, st, id, cgcom.Enrollment{ID: "e1", State: cgcom.Initiated})
+			backdate(t, st, `UPDATE enrollments SET synced_at = $1`, now.Add(11*day))
+		}, false},
 		{"DoctorID invalidated after the cutoff", func(t *testing.T, st *store.Store, id int64) {
 			upsert(t, st, id, cgcom.Enrollment{ID: "e1", State: cgcom.Completed})
 			if err := st.MarkInvalidated(context.Background(), "e1", "revoked", "p", *at(11)); err != nil {
@@ -105,6 +118,14 @@ func TestInactivePractitioners_WhatCountsAsActivity(t *testing.T) {
 				t.Fatalf("deleted = %v, %v; want %v", deleted, err, tt.inactive)
 			}
 		})
+	}
+}
+
+// backdate runs an update with one date, for the dates the store sets itself.
+func backdate(t *testing.T, st *store.Store, query string, at time.Time) {
+	t.Helper()
+	if err := st.ExecForTest(query, at.UTC().Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
 	}
 }
 
