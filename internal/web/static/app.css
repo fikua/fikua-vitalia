@@ -206,6 +206,7 @@ p { margin: 0 0 12px; }
 .state-card.tone-bad, .state-card.tone-off { border-top-color: var(--off); }
 .copy { background: var(--primary-soft); border: 1px dashed var(--primary); padding: 12px 14px; border-radius: 10px; user-select: all; }
 .notice, .flash { display: flex; gap: 12px; align-items: flex-start; border-radius: 12px; padding: 14px 16px; margin-bottom: 18px; }
+.notice.warn { background: var(--warn-bg); color: var(--warn); }
 .notice.bad, .flash.error { background: var(--bad-bg); color: var(--bad); }
 .flash { margin-top: 20px; box-shadow: var(--shadow); }
 .flash.ok { background: var(--ok-bg); color: var(--ok); }

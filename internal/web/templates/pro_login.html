@@ -13,6 +13,7 @@
     <div class="card login-card">
       <h2>Acceder</h2>
       <p class="muted">Identifícate con tu DoctorID. Te llevaremos al servicio de identificación del Consejo de Colegios de Médicos y volverás aquí.</p>
+      <p class="notice warn"><svg class="i"><use href="#i-alert"/></svg><span>Entorno de pruebas: no uses una credencial con datos reales</span></p>
       {{if .LoginEnabled}}
       <a class="button primary block doctorid-button" href="/profesional/entrar"><svg class="i"><use href="#i-shield"/></svg>Acceder con DoctorID</a>
       {{else}}

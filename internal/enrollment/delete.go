@@ -18,6 +18,7 @@ const (
 	DeletedCancelled = "cancelled"  // an open enrolment was cancelled
 	DeletedNothing   = "none"       // nothing to close at the adapter
 	DeletedLocalOnly = "local_only" // HR chose to leave the adapter as it was
+	DeletedExpired   = "expired"    // the daily clean-up; the adapter is not called
 )
 
 // WithdrawalUnsupportedError reports that the adapter cannot withdraw a
